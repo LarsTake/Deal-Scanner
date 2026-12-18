@@ -7,6 +7,7 @@ os.environ["DEAL_SCANNER_DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
 os.environ["DEAL_SCANNER_AUTO_CREATE_DB"] = "true"
 os.environ["DEAL_SCANNER_AUTH_MODE"] = "development"
 
+from deal_scanner_api.comparison_service import COMPARISON_VERSION
 from deal_scanner_api.database import session_factory
 from deal_scanner_api.db_models import AnalysisJobRow, DealEvaluationRow, ListingImageRow
 from deal_scanner_api.main import app
@@ -935,7 +936,7 @@ def test_listing_assessments_filter_before_pagination_and_keep_unknowns() -> Non
                             risk_score=risk,
                             data_quality_score=quality,
                             explanation={},
-                            calculation_version="filter-test+comparability-v1",
+                            calculation_version=f"filter-test+{COMPARISON_VERSION}",
                             created_at=datetime.now(UTC) + timedelta(seconds=1),
                         )
                     )

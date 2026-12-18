@@ -1,6 +1,8 @@
 mod extension_loopback;
+mod external_links;
 mod file_access;
 mod local_worker;
+mod session_store;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -11,6 +13,9 @@ pub fn run() {
             extension_loopback::start_extension_loopback,
             extension_loopback::stop_extension_loopback,
             file_access::select_csv_file,
+            external_links::open_external_link,
+            session_store::load_desktop_session,
+            session_store::save_desktop_session,
             local_worker::local_worker_status,
             local_worker::select_worker_executable,
             local_worker::save_local_worker,

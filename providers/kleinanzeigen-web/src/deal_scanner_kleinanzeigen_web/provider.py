@@ -369,10 +369,18 @@ class KleinanzeigenWebProvider:
                     detail["publishedAt"] = posted.isoformat()
                     detail["publishedAtPrecision"] = "day"
                     break
-        images = root.css('[itemprop="image"], meta[property="og:image"]')
-        urls = [node.attrib.get("content") or node.attrib.get("src", "") for node in images]
+        images = root.css('[itemprop="image"], .galleryimage-element img[data-imgsrc]')
+        urls = [
+            node.attrib.get("data-imgsrc") or node.attrib.get("content") or node.attrib.get("src", "")
+            for node in images
+        ]
+        if not urls:
+            urls = [node.attrib.get("content", "") for node in root.css('meta[property="og:image"]')]
+        # Generic social-preview logos are not article photos. Omitting this field
+        # also preserves a verified search-card photo when details have no gallery.
+        urls = [value for value in urls if value.startswith("https://") and "/static/" not in value]
         if urls:
-            detail["imageUrls"] = list(dict.fromkeys(value for value in urls if value.startswith("https://")))[:10]
+            detail["imageUrls"] = list(dict.fromkeys(urls))[:10]
         if not detail:
             raise ProviderError("Kleinanzeigen detail layout not recognized")
         return RawListingSnapshot(

@@ -36,3 +36,43 @@ In den Angebotsdetails sind die verwendeten Quellen einzeln verlinkt.
 Deployment: API, Scheduler und Weboberfläche aktualisieren. Keine neue SQL-Migration
 notwendig; bestehende Preisbeobachtungen und Audit-Ereignisse werden verwendet.
 Ein Desktop-App-Update allein aktiviert die serverseitige Recherche nicht.
+
+## Verkaufspreise (separat von Angebotspreisen)
+
+In den Angebotsdetails gibt es eine eBay-Suche mit `LH_Sold=1` und
+`LH_Complete=1` sowie einen Link zu eBay Product Research. Die Recherche öffnet
+sich im Browser. Die App übernimmt weder eBay-Passwörter noch Login-Cookies.
+Es wird kein automatisches Scraping verkaufter Artikel eingerichtet.
+Die bestehende Browse-API liefert weiterhin nur aktive Angebote. Eine automatische
+Verkaufsdatenanbindung ist **nicht verbunden** und benötigt einen separat
+freigegebenen Zugang; normale Production-Schlüssel aktivieren sie nicht.
+
+Über „Geprüften Verkauf als Vergleich erfassen“ kann ein Nutzer den tatsächlichen
+Verkaufspreis, bekannte Versandkosten, exakten Titel, Zustand, Datum und einen
+eBay-Artikel-Link erfassen. Unbekannte angenommene Preisvorschläge dürfen nicht als
+Verkaufspreis verwendet werden. Die API prüft erneut die unterstützte Modellidentität,
+Variante, Zustand, Währung, positive Preise, HTTPS-eBay-Artikel-URLs und ein
+Verkaufsdatum innerhalb der letzten 90 Tage (mit Zeitzone). Bundles und derzeit
+nicht unterstützte Modelle bleiben ausgeschlossen. Für sie ist nur der Recherchelink
+verfügbar, keine automatische Freigabe von Preisbelegen.
+
+Die Daten werden als `manualSold`, `sold-manual-v1`, `verifiedSale=false` und
+`evidenceType=userReviewed` gespeichert. Das ist Nutzerevidenz, **keine unabhängige
+Bestätigung eines tatsächlichen Verkaufs oder einer Zahlung durch eBay**. Wiederholte
+Erfassung derselben Artikel-ID aktualisiert den Beleg. Versand ist separat zu
+erfassen, 0 bedeutet geprüft kostenlosen Versand. Belegerfassung löst eine
+Neubewertung aus, aber keine Push-Benachrichtigung.
+
+`GET /api/v1/listings/{id}/sold-research` liefert zwei getrennte Schätzungen mit
+Median, Quartilspanne, verwertbarer Anzahl, Qualitätswert und Verkaufszeitraum.
+`POST` auf dieselbe Route erfasst einen geprüften manuellen Verkaufsbeleg.
+Ab drei Verkäufen **nach Ausreißerfilter** verwendet die Hauptbewertung nur
+Verkäufe. Reichen diese nicht aus, werden ausschließlich aktive Angebotspreise
+verwendet und ausdrücklich so gekennzeichnet. Zwei Verkäufe plus ein aktives
+Angebot reichen also nicht als drei Vergleichsverkäufe. Quellenqualität beeinflusst
+nun auch den Qualitätswert, nicht nur das Preisgewicht. Artikel-IDs werden bei
+überlappenden aktiven und verkauften eBay-Belegen nur einmal gezählt.
+
+Berechnungsversion: `market-v2-separated+comparability-v2`. Bestehende Bewertungen
+bleiben als Historie erhalten; „Neu bewerten“ verwendet die neue Logik.
+Deployment benötigt API und Web bzw. aktualisierte Desktop-App, keine SQL-Migration.

@@ -31,10 +31,11 @@ begin
              or name in ('listing-images', 'mail-archive')) then
     raise exception 'Existing listing-images/mail-archive buckets are protected. Nothing installed.';
   end if;
-  if exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects') then
-    raise exception 'Existing storage policies require review before adding private app buckets. Nothing installed.';
+  if exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects'
+             and policyname in ('deal_scanner_private_objects_read', 'deal_scanner_private_objects_insert')) then
+    raise exception 'Conflicting storage policies already exist. Nothing installed.';
   end if;
-end;
+end
 $preflight$;
 
 
@@ -517,7 +518,7 @@ returns trigger language plpgsql as $$
 begin
   new.updated_at = now();
   return new;
-end;
+end
 $$;
 
 create trigger workspaces_updated_at before update on deal_scanner.workspaces
@@ -533,7 +534,7 @@ create or replace function deal_scanner.prevent_mutation()
 returns trigger language plpgsql as $$
 begin
   raise exception '% is append-only', tg_table_name using errcode = '55000';
-end;
+end
 $$;
 
 create trigger listing_snapshots_append_only before update or delete on deal_scanner.listing_snapshots
@@ -559,7 +560,7 @@ begin
   insert into deal_scanner.workspace_members(workspace_id, user_id, role)
   values (new_workspace_id, new.id, 'owner');
   return new;
-end;
+end
 $$;
 
 -- Existing trigger protected by preflight.
@@ -597,7 +598,7 @@ begin
       table_name
     );
   end loop;
-end;
+end
 $$;
 
 revoke all on schema deal_scanner from public, anon;
@@ -676,7 +677,7 @@ begin
              where n.nspname = 'deal_scanner' and c.relkind = 'r' and not c.relrowsecurity) then
     raise exception 'RLS verification failed. Installation rolled back.';
   end if;
-end;
+end
 $postflight$;
 commit;
 

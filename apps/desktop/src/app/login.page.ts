@@ -23,7 +23,7 @@ function savedServerUrl(): string {
   standalone: true,
   imports: [MatButtonModule, MatCardModule, MatFormFieldModule, MatInputModule, ReactiveFormsModule],
   template: `
-    <header class="page-header"><div><p class="eyebrow">Identität</p><h1>Anmelden</h1><p>Supabase-JWTs werden lokal validiert; der Desktop speichert die Sitzung im Stronghold-Tresor.</p></div></header>
+    <header class="page-header"><div><p class="eyebrow">Identität</p><h1>Anmelden</h1><p>Du bleibst auf diesem Gerät angemeldet. Desktop-Sitzungen liegen im Systemspeicher, Browser-Sitzungen im jeweiligen Browserprofil. Mit „Abmelden“ beendest du nur die Sitzung auf diesem Gerät.</p></div></header>
     <mat-card class="form-card compact">
       <h2>Scanner-Server</h2>
       <p>Die App lädt die Supabase-Konfiguration automatisch vom Server. Du benötigst hier keine Supabase-URL und keinen Schlüssel.</p>
@@ -35,7 +35,7 @@ function savedServerUrl(): string {
         <form [formGroup]="form" (ngSubmit)="signIn()">
           <mat-form-field><mat-label>E-Mail</mat-label><input matInput type="email" formControlName="email" /></mat-form-field>
           <mat-form-field><mat-label>Passwort</mat-label><input matInput type="password" formControlName="password" /></mat-form-field>
-          <mat-form-field><mat-label>Desktop-Tresorpassphrase</mat-label><input matInput type="password" formControlName="vaultPassphrase" /><mat-hint>Nur in Tauri erforderlich; wird nicht gespeichert.</mat-hint></mat-form-field>
+          @if (desktop) { <mat-form-field><mat-label>Alte Tresorpassphrase (optional)</mat-label><input matInput type="password" formControlName="vaultPassphrase" /><mat-hint>Nur zur Übernahme eines bisherigen Desktop-Tresors. Für neue Anmeldungen nicht nötig.</mat-hint></mat-form-field> }
           @if (error()) { <div class="notice error">{{ error() }}</div> }
           <button mat-flat-button [disabled]="form.invalid || busy()">{{ busy() ? 'Anmeldung…' : 'Anmelden' }}</button>
         </form>
@@ -44,6 +44,7 @@ function savedServerUrl(): string {
   `,
 })
 export class LoginPage {
+  readonly desktop = '__TAURI_INTERNALS__' in window;
   readonly auth = inject(AuthService);
   readonly busy = signal(false);
   readonly error = signal('');

@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db_models import ListingProductRow, ListingRow, PriceObservationRow
 
-COMPARISON_VERSION = "comparability-v1"
+COMPARISON_VERSION = "comparability-v2"
 MAX_COMPARISON_CANDIDATES = 2000
 
 
@@ -136,6 +136,8 @@ async def select_comparisons(session: AsyncSession, workspace_id: UUID, listing:
     excluded: Counter[str] = Counter()
     seen_sources: set[UUID] = set()
     research_urls: set[str] = set()
+    # A sold record and an active record of the same article are one source.
+    candidates.sort(key=lambda row: row.observation_kind == "active")
     for row in candidates:
         reason = None
         source = sources.get(row.listing_id) if row.listing_id else None
@@ -151,15 +153,31 @@ async def select_comparisons(session: AsyncSession, workspace_id: UUID, listing:
             and not row.metadata_json.get("snapshotId")
         )
         research_url = row.metadata_json.get("sourceUrl")
+        if isinstance(research_url, str):
+            ebay_id = re.search(r"^https://(?:www\.)?ebay\.(?:de|com)/itm/(?:[^/]+/)?(\d+)(?:[/?]|$)", research_url)
+            if ebay_id:
+                research_url = "ebay-item:" + ebay_id[1]
         observed_at = row.observed_at.replace(tzinfo=UTC) if row.observed_at.tzinfo is None else row.observed_at
+        manual_researched_sale = (
+            row.observation_kind == "manualSold"
+            and row.metadata_json.get("researchVersion") == "sold-manual-v1"
+            and row.metadata_json.get("actualPriceKnown") is True
+            and row.metadata_json.get("verifiedSale") is False
+            and datetime.now(UTC) - timedelta(days=90) <= observed_at <= datetime.now(UTC)
+        )
         researched = (
             row.listing_id == listing.id
-            and row.observation_kind == "active"
-            and row.metadata_json.get("researchVersion") == "advertised-model-v1"
+            and (
+                manual_researched_sale
+                or (
+                    row.observation_kind == "active"
+                    and row.metadata_json.get("researchVersion") == "advertised-model-v1"
+                    and observed_at >= datetime.now(UTC) - timedelta(days=14)
+                )
+            )
             and row.metadata_json.get("identity") == model_identity(listing.title)
             and bool(model_identity(listing.title))
             and isinstance(research_url, str)
-            and observed_at >= datetime.now(UTC) - timedelta(days=14)
         )
         if researched and research_url in research_urls:
             reason = "wiederholte recherchierte Angebotsquelle"

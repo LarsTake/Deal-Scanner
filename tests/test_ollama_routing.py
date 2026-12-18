@@ -4,6 +4,7 @@ import json
 from uuid import UUID
 
 import httpx
+import pytest
 from deal_scanner_core.models import TextAnalysisRequest
 from deal_scanner_worker.ollama import OllamaProvider
 
@@ -112,3 +113,21 @@ async def test_ollama_routes_text_vision_and_embeddings_to_assigned_models() -> 
     assert image_result.engine == "ollama:gemma4:12b"
     assert image_result.text == "RTX 4070 Super"
     assert embeddings == [[0.1, 0.2, 0.3]]
+    assert requests[0]["options"] == {"temperature": 0, "num_ctx": 8192, "num_predict": 2048}
+
+
+async def test_truncated_ollama_output_is_not_accepted_as_analysis() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"done_reason": "length", "message": {"content": "{}"}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = OllamaProvider("http://ollama.test", "text-model", client)
+        with pytest.raises(RuntimeError, match="abgeschnitten"):
+            await provider.analyze_text(
+                TextAnalysisRequest(
+                    listing_id=UUID("00000000-0000-4000-8000-000000000123"),
+                    title="Test",
+                    description="Test",
+                    category_profile="general",
+                )
+            )

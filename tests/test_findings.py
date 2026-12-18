@@ -9,6 +9,7 @@ os.environ["DEAL_SCANNER_DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
 os.environ["DEAL_SCANNER_AUTO_CREATE_DB"] = "true"
 os.environ["DEAL_SCANNER_AUTH_MODE"] = "development"
 
+from deal_scanner_api.comparison_service import COMPARISON_VERSION
 from deal_scanner_api.db_models import DealEvaluationRow, ListingRow, ListingSnapshotRow
 from deal_scanner_api.findings_service import listing_findings
 from deal_scanner_api.main import app
@@ -66,7 +67,7 @@ def test_market_deviation_needs_current_qualified_evidence(quality: int, stale: 
         data_quality_score=quality,
         risk_score=0,
         estimated_market_value_median=Decimal("1000"),
-        calculation_version="deal-v1+market-v1+comparability-v1",
+        calculation_version=f"deal-v1+market-v2-separated+{COMPARISON_VERSION}",
         explanation={},
         created_at=current.fetched_at + timedelta(seconds=-1 if stale else 1),
     )

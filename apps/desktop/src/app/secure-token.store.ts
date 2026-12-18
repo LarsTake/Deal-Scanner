@@ -21,6 +21,7 @@ function runsInTauri(): boolean {
 @Injectable({ providedIn: 'root' })
 export class SecureTokenStore {
   private vault: DesktopVault | null = null;
+  private pendingWrite: Promise<void> = Promise.resolve();
 
   async unlockDesktop(passphrase: string): Promise<void> {
     if (!runsInTauri()) return;
@@ -36,12 +37,23 @@ export class SecureTokenStore {
   }
 
   async getAccessToken(): Promise<string | null> {
+    await this.pendingWrite.catch(() => undefined);
     if (!runsInTauri()) return sessionStorage.getItem('deal-scanner-access-token');
     return (await this.getSessionTokens())?.accessToken ?? null;
   }
 
   async getSessionTokens(): Promise<StoredSessionTokens | null> {
+    await this.pendingWrite.catch(() => undefined);
     if (!runsInTauri()) return null;
+    const project = localStorage.getItem('deal-scanner-supabase-url');
+    if (project) {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const saved = await invoke<string | null>('load_desktop_session', { project });
+      if (saved) {
+        const tokens = JSON.parse(saved) as StoredSessionTokens;
+        if (typeof tokens.accessToken === 'string' && typeof tokens.refreshToken === 'string') return tokens;
+      }
+    }
     if (!this.vault) return null;
     const bytes = await this.vault.store.get('supabase-session');
     if (!bytes) return null;
@@ -49,12 +61,22 @@ export class SecureTokenStore {
   }
 
   async setSessionTokens(tokens: StoredSessionTokens | null): Promise<void> {
+    const write = this.pendingWrite.catch(() => undefined).then(() => this.writeSessionTokens(tokens));
+    this.pendingWrite = write;
+    return write;
+  }
+
+  private async writeSessionTokens(tokens: StoredSessionTokens | null): Promise<void> {
     if (!runsInTauri()) {
       if (tokens) sessionStorage.setItem('deal-scanner-access-token', tokens.accessToken);
       else sessionStorage.removeItem('deal-scanner-access-token');
       return;
     }
-    if (!this.vault) throw new Error('Der sichere Desktop-Tresor ist noch gesperrt.');
+    const project = localStorage.getItem('deal-scanner-supabase-url');
+    if (!project) throw new Error('Kein Anmeldeprojekt eingerichtet.');
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('save_desktop_session', { project, session: tokens ? JSON.stringify(tokens) : null });
+    if (!this.vault) return;
     if (tokens) {
       await this.vault.store.insert('supabase-session', [
         ...new TextEncoder().encode(JSON.stringify(tokens)),

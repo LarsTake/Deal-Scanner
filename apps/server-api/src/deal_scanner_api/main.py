@@ -21,6 +21,7 @@ from .rate_limit import FixedWindowRateLimiter
 from .routers import auth, health, images, imports, listings, market, restock, search_profiles, system, workers
 from .schemas import ProblemDetails
 from .settings import get_settings
+from .sold_research import router as sold_research_router
 
 settings = get_settings()
 logger = structlog.get_logger("deal_scanner_api")
@@ -130,6 +131,7 @@ async def security_headers(
 for module in (auth, health, images, imports, listings, market, restock, search_profiles, system, workers):
     app.include_router(module.router, prefix="/api/v1")
 app.include_router(market_research_router, prefix="/api/v1")
+app.include_router(sold_research_router, prefix="/api/v1")
 app.include_router(downloads_router, prefix="/api/v1")
 
 

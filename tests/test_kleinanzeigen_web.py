@@ -173,6 +173,27 @@ async def test_details_enrich_and_cache_verified_cards_without_using_future_date
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("gallery", [False, True])
+async def test_detail_gallery_beats_logo_and_logo_preserves_card_photo(gallery: bool) -> None:
+    detail = '<h1>PC</h1><p id="viewad-price">999,50 €</p>'
+    detail += '<meta property="og:image" content="https://static.kleinanzeigen.de/static/img/logo.png">'
+    if gallery:
+        detail += '<div class="galleryimage-element"><img src="data:image/gif;base64,AA" data-imgsrc="https://img.kleinanzeigen.de/full.jpg"></div>'
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=detail if "/s-anzeige/" in request.url.path else HTML)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = KleinanzeigenWebProvider(
+            WebProviderSettings(storage_file=None, request_interval_seconds=0, fetch_details=True), client
+        )
+        results = [item async for item in provider.discover(SearchProfile(name="PC", query="pc"))]
+        assert results[0].payload["imageUrls"] == [
+            "https://img.kleinanzeigen.de/full.jpg" if gallery else "https://img.kleinanzeigen.de/pc.jpg"
+        ]
+
+
+@pytest.mark.asyncio
 async def test_radius_search_resolves_postal_code_and_caches_location() -> None:
     urls: list[str] = []
 

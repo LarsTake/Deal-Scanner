@@ -4,11 +4,13 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
+import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatSelectModule } from '@angular/material/select';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute } from '@angular/router';
-import type { FeedbackCreate, ListingDetail, ListingImage } from '@deal-scanner/contracts';
+import type { FeedbackCreate, ListingDetail, ListingImage, ResearchSummary } from '@deal-scanner/contracts';
 
 import { ApiService } from './api.service';
 
@@ -19,6 +21,8 @@ import { ApiService } from './api.service';
     MatButtonModule,
     MatCardModule,
     MatChipsModule,
+    MatCheckboxModule,
+    MatSelectModule,
     MatFormFieldModule,
     MatInputModule,
     MatProgressSpinnerModule,
@@ -34,7 +38,7 @@ import { ApiService } from './api.service';
           <h1>{{ item.title }}</h1>
           <p>{{ item.location ?? 'Ort nicht angegeben' }} · Version {{ item.version }}</p>
         </div>
-        <a mat-flat-button [href]="item.url" target="_blank" rel="noopener noreferrer">Original öffnen</a>
+        <a mat-flat-button [href]="item.url" (click)="openExternal($event, item.url)" target="_blank" rel="noopener noreferrer">Original öffnen</a>
       </header>
       <section class="metric-grid">
         <mat-card><span>Preis</span><strong>{{ item.price }} {{ item.currency }}</strong><small>+ {{ item.shippingCost }} Versand</small></mat-card>
@@ -125,6 +129,42 @@ import { ApiService } from './api.service';
         } @empty { <div class="empty">Keine Risikosignale erkannt.</div> }
       </div>
       <section class="section-head"><div><p class="eyebrow">Bewertung</p><h2>Marktwert- und Analysehistorie</h2></div></section>
+      @if (research(); as research) {
+        <mat-card class="form-card">
+          <h2>Verkaufspreise recherchieren</h2>
+          <p>Verkaufspreise und laufende Angebote bleiben getrennt. Mindestens drei verwertbare Verkäufe haben Vorrang bei der Bewertung.</p>
+          <div class="row actions">
+            <a mat-stroked-button [href]="research.soldSearchUrl" (click)="openExternal($event, research.soldSearchUrl)" target="_blank" rel="noopener noreferrer">eBay: verkaufte Artikel</a>
+            <a mat-stroked-button [href]="research.productResearchUrl" (click)="openExternal($event, research.productResearchUrl)" target="_blank" rel="noopener noreferrer">eBay Product Research</a>
+          </div>
+          <p><small>Automatische Verkaufsdaten sind nicht verbunden: eBay benötigt dafür eine separate Freigabe. Product Research erfordert deine eBay-Anmeldung. Kein automatisches Scraping oder Übernehmen deines eBay-Passworts.</small></p>
+          <div class="metric-grid">
+            <mat-card><span>Verkäufe · inklusive Versand</span><strong>{{ research.sales.median ?? 'Zu wenige Belege' }} {{ item.currency }}</strong><small>Spanne {{ research.sales.minimum ?? '–' }} – {{ research.sales.maximum ?? '–' }} · {{ research.sales.observationCount }} verwertbar · Qualität {{ research.sales.dataQualityScore }}</small></mat-card>
+            <mat-card><span>Laufende Angebotspreise</span><strong>{{ research.advertised.median ?? 'Zu wenige Belege' }} {{ item.currency }}</strong><small>Spanne {{ research.advertised.minimum ?? '–' }} – {{ research.advertised.maximum ?? '–' }} · {{ research.advertised.observationCount }} verwertbar · keine Verkaufserlöse</small></mat-card>
+          </div>
+          <p><small>Verkaufsbelege: {{ research.oldestSaleAt ?? '–' }} bis {{ research.newestSaleAt ?? '–' }} · {{ research.manualSaleCount }} manuell, nicht API-verifiziert.</small></p>
+          @if (research.supported) {
+            <details><summary>Geprüften Verkauf als Vergleich erfassen</summary>
+              <p>Nur das exakte Einzelprodukt, gleicher Zustand und bekannte Versandkosten. Bei „Preisvorschlag angenommen“ nur den tatsächlichen Verkaufspreis aus Product Research eintragen, nicht den alten Angebotspreis. Belege maximal 90 Tage alt.</p>
+              <form [formGroup]="saleForm" (ngSubmit)="saveSale()">
+                <mat-form-field><mat-label>Link zum verkauften eBay-Artikel</mat-label><input matInput formControlName="sourceUrl" /></mat-form-field>
+                <mat-form-field><mat-label>Exakter Titel des Vergleichsartikels</mat-label><input matInput formControlName="title" /></mat-form-field>
+                <div class="form-row">
+                  <mat-form-field><mat-label>Tatsächlicher Verkaufspreis ({{ item.currency }})</mat-label><input matInput type="number" min="0.01" step="0.01" formControlName="price" /></mat-form-field>
+                  <mat-form-field><mat-label>Versandkosten (0 = nachweislich kostenlos)</mat-label><input matInput type="number" min="0" step="0.01" formControlName="shipping" /></mat-form-field>
+                </div>
+                <div class="form-row">
+                  <mat-form-field><mat-label>Verkaufsdatum / Uhrzeit</mat-label><input matInput type="datetime-local" formControlName="soldAt" /></mat-form-field>
+                  <mat-form-field><mat-label>Zustand</mat-label><mat-select formControlName="condition"><mat-option value="new">Neu</mat-option><mat-option value="used">Gebraucht</mat-option><mat-option value="damaged">Defekt</mat-option><mat-option value="unknown">Unbekannt</mat-option></mat-select></mat-form-field>
+                </div>
+                <mat-checkbox formControlName="actualPriceKnown">Tatsächlicher Verkaufspreis geprüft; kein unbekannter Preisvorschlag</mat-checkbox>
+                <button mat-flat-button type="submit" [disabled]="saleForm.invalid || savingSale()">Verkaufsbeleg speichern und neu bewerten</button>
+              </form>
+            </details>
+          } @else { <p>Automatische Modellprüfung für dieses Angebot noch nicht unterstützt. Die eBay-Recherche lässt sich trotzdem öffnen.</p> }
+          @if (saleMessage()) { <p class="notice">{{ saleMessage() }}</p> }
+        </mat-card>
+      } @else { <p class="notice">Verkaufspreis-Recherche nicht verfügbar. Bei älterem Server bitte API und Weboberfläche aktualisieren.</p> }
       <div class="listing-grid">
         @for (observation of item.comparisonObservations; track observation.id) {
           <mat-card class="listing-card">
@@ -134,8 +174,8 @@ import { ApiService } from './api.service';
             <small>{{ observation.region ?? 'Region unbekannt' }} · {{ observation.observedAt }}</small>
             @if (comparisonUrl(observation.metadata); as source) {
               <p>{{ observation.metadata?.['sourceTitle'] }}</p>
-              <a mat-stroked-button [href]="source" target="_blank" rel="noopener noreferrer">Vergleichsangebot öffnen</a>
-              <small>Angebotspreis · kein bestätigter Verkauf</small>
+              <a mat-stroked-button [href]="source" (click)="openExternal($event, source)" target="_blank" rel="noopener noreferrer">Vergleichsangebot öffnen</a>
+              <small>{{ observation.observationKind === 'active' ? 'Angebotspreis · kein bestätigter Verkauf' : 'Verkaufsbeleg · manuelle Angaben nicht API-verifiziert' }}</small>
             }
           </mat-card>
         } @empty { <div class="empty">Keine passenden Vergleichsangebote vorhanden.</div> }
@@ -178,6 +218,14 @@ import { ApiService } from './api.service';
   styles: `.description { white-space: pre-wrap; line-height: 1.65; } .listing-image { width: 100%; aspect-ratio: 16 / 10; object-fit: contain; border-radius: 10px; background: var(--surface-2); margin-bottom: 14px; } pre { overflow: auto; max-height: 24rem; white-space: pre-wrap; }`,
 })
 export class ListingDetailPage implements OnInit, OnDestroy {
+  async openExternal(event: Event, address: string): Promise<void> {
+    if (!('__TAURI_INTERNALS__' in window)) return;
+    event.preventDefault();
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('open_external_link', { address });
+    } catch { this.error.set('Der Angebotslink konnte nicht im Browser geöffnet werden.'); }
+  }
   comparisonUrl(metadata?: Record<string, unknown>): string | null {
     const value = metadata?.['sourceUrl'];
     return typeof value === 'string' && /^https:\/\/(?:[a-z0-9-]+\.)*(?:ebay\.de|ebay\.com|kleinanzeigen\.de)\//i.test(value)
@@ -191,6 +239,18 @@ export class ListingDetailPage implements OnInit, OnDestroy {
   readonly loading = signal(false);
   readonly error = signal('');
   readonly savingCorrection = signal(false);
+  readonly research = signal<ResearchSummary | null>(null);
+  readonly savingSale = signal(false);
+  readonly saleMessage = signal('');
+  readonly saleForm = new FormGroup({
+    sourceUrl: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+    title: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+    price: new FormControl<number | null>(null, [Validators.required, Validators.min(0.01)]),
+    shipping: new FormControl<number | null>(null, [Validators.required, Validators.min(0)]),
+    soldAt: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+    condition: new FormControl('unknown', { nonNullable: true }),
+    actualPriceKnown: new FormControl(false, { nonNullable: true, validators: [Validators.requiredTrue] }),
+  });
   readonly correctionForm = new FormGroup({
     productType: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
     manufacturer: new FormControl('', { nonNullable: true }),
@@ -215,6 +275,22 @@ export class ListingDetailPage implements OnInit, OnDestroy {
 
   async reanalyze(): Promise<void> {
     await this.run(() => this.api.reanalyzeListing(this.id));
+  }
+
+  async saveSale(): Promise<void> {
+    if (this.saleForm.invalid || this.savingSale()) return;
+    this.savingSale.set(true); this.error.set(''); this.saleMessage.set('');
+    try {
+      const value = this.saleForm.getRawValue();
+      await this.api.addSoldEvidence(this.id, {
+        ...value, price: String(value.price), shipping: String(value.shipping),
+        soldAt: new Date(value.soldAt).toISOString(), currency: this.listing()?.currency ?? 'EUR',
+      });
+      this.saleForm.reset({ condition: 'unknown', actualPriceKnown: false });
+      this.saleMessage.set('Als manueller Verkaufsbeleg gespeichert; Bewertung aktualisiert.');
+      await this.reload();
+    } catch (error) { this.error.set(error instanceof Error ? error.message : 'Verkaufsbeleg konnte nicht gespeichert werden'); }
+    finally { this.savingSale.set(false); }
   }
 
   async toggleFavorite(item: ListingDetail): Promise<void> {
@@ -283,6 +359,8 @@ export class ListingDetailPage implements OnInit, OnDestroy {
       ]);
       this.listing.set(listing);
       this.images.set(images);
+      try { this.research.set(await this.api.soldResearch(this.id)); }
+      catch { this.research.set(null); }
       for (const url of Object.values(this.imageUrls())) URL.revokeObjectURL(url);
       const imageUrls: Record<string, string> = {};
       await Promise.all(

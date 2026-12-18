@@ -14,6 +14,8 @@ import type {
   Notification,
   paths,
   PriceObservation,
+  SoldEvidence,
+  ResearchSummary,
   ProductPage,
   ProviderConfiguration,
   ProviderConfigurationUpsert,
@@ -186,6 +188,18 @@ export class DealScannerClient {
         params: { path: { listing_id: listingId } },
       }),
     );
+  }
+
+  async soldResearch(listingId: string): Promise<ResearchSummary> {
+    return this.unwrap(await this.client.GET('/api/v1/listings/{listing_id}/sold-research', {
+      params: { path: { listing_id: listingId } },
+    }));
+  }
+
+  async addSoldEvidence(listingId: string, body: SoldEvidence): Promise<unknown> {
+    return this.unwrap(await this.client.POST('/api/v1/listings/{listing_id}/sold-research', {
+      params: { path: { listing_id: listingId } }, body,
+    }));
   }
 
   async reanalyzeListing(listingId: string): Promise<AnalysisJob> {

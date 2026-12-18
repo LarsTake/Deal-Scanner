@@ -47,6 +47,25 @@ def test_sold_data_can_raise_quality_above_active_cap() -> None:
     assert estimate.data_quality_score > 60
 
 
+def test_sales_and_asking_prices_are_not_blended() -> None:
+    sales = [observation(str(price), "manualSold") for price in [90, 100, 110]]
+    asks = [observation(str(price)) for price in [800, 900, 1000, 1100]]
+    estimate = MarketValueEngine().estimate(sales + asks)
+    assert estimate.median == Decimal("100.00")
+    assert estimate.observation_count == 3
+    assert "Verkäufe" in estimate.explanation[0]
+    fallback = MarketValueEngine().estimate(sales[:2] + asks)
+    assert fallback.median >= Decimal("800")
+    assert fallback.observation_count == 4
+    assert "Angebotspreise" in fallback.explanation[0]
+
+
+def test_identical_prices_do_not_disable_outlier_filter() -> None:
+    estimate = MarketValueEngine().estimate([observation(str(price)) for price in [100, 100, 100, 9999]])
+    assert estimate.observation_count == 3
+    assert estimate.median == Decimal("100.00")
+
+
 def test_deal_score_is_independent_of_risk_score() -> None:
     market = MarketValueEngine().estimate(
         [

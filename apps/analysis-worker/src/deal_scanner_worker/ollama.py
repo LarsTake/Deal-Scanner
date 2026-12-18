@@ -86,7 +86,7 @@ class OllamaProvider:
                 "stream": False,
                 "think": think,
                 "format": json_schema,
-                "options": {"temperature": 0},
+                "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 2048},
                 "messages": [
                     {
                         "role": "system",
@@ -102,7 +102,10 @@ class OllamaProvider:
             timeout=request_timeout,
         )
         response.raise_for_status()
-        content = response.json()["message"]["content"]
+        body = response.json()
+        if body.get("done_reason") == "length":
+            raise RuntimeError("Ollama-Ausgabe abgeschnitten: kein vollständiges Analyse-JSON erhalten")
+        content = body["message"]["content"]
         return schema.model_validate_json(content)
 
     async def analyze_text(self, request: TextAnalysisRequest) -> TextAnalysisResult:

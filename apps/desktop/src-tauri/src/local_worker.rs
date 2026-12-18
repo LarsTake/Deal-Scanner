@@ -83,7 +83,7 @@ pub struct WorkerStatus {
     config: WorkerConfig,
 }
 
-fn local_only(window: &WebviewWindow) -> Result<(), String> {
+pub(crate) fn local_only(window: &WebviewWindow) -> Result<(), String> {
     let url = window.url().map_err(|_| "Fensteradresse nicht verfügbar")?;
     let trusted = window.label() == "main"
         && (url.scheme() == "tauri" && url.host_str() == Some("localhost")

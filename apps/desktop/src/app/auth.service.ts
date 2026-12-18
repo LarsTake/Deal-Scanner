@@ -12,6 +12,7 @@ function runsInTauri(): boolean {
 export class AuthService {
   private client: SupabaseClient | null = null;
   private authSubscription: { unsubscribe(): void } | null = null;
+  private sessionReady: Promise<void> = Promise.resolve();
   readonly userEmail = signal<string | null>(null);
   readonly configured = signal(false);
   readonly serverConfigured = signal(false);
@@ -72,6 +73,7 @@ export class AuthService {
         const url = new URL(values['supabaseUrl']);
         if (url.protocol !== 'https:' && url.protocol !== 'http:') continue;
         this.configure(values['supabaseUrl'], values['supabasePublishableKey']);
+        await this.sessionReady;
         localStorage.setItem('deal-scanner-api-url', base.replace(/\/$/, ''));
         this.serverConfigured.set(true);
         this.connectionMessage.set(`Anmeldung automatisch vom Scanner-Server eingerichtet: ${base}`);
@@ -79,6 +81,7 @@ export class AuthService {
       } catch { /* Try the next configured network path without transmitting login credentials. */ }
     }
     this.connectionMessage.set(failure || 'Scanner-Server nicht erreichbar. Serveradresse und Netzwerkverbindung prüfen.');
+    await this.sessionReady;
   }
 
   async connectToServer(address: string): Promise<void> {
@@ -130,7 +133,7 @@ export class AuthService {
 
   async signIn(email: string, password: string, desktopPassphrase: string): Promise<void> {
     if (!this.client || !this.configured()) throw new Error(this.connectionMessage());
-    if (runsInTauri()) await this.tokens.unlockDesktop(desktopPassphrase);
+    if (runsInTauri() && desktopPassphrase) await this.tokens.unlockDesktop(desktopPassphrase);
     const { data, error } = await this.client.auth.signInWithPassword({ email, password });
     if (error) throw error;
     if (!data.session) throw new Error('Supabase hat keine Sitzung zurückgegeben.');
@@ -143,9 +146,10 @@ export class AuthService {
   }
 
   async signOut(): Promise<void> {
-    await this.client?.auth.signOut();
-    await this.tokens.setSessionTokens(null).catch(() => undefined);
+    await this.client?.auth.signOut({ scope: 'local' });
+    await this.tokens.setSessionTokens(null);
     this.userEmail.set(null);
+    localStorage.removeItem('deal-scanner-user-email');
   }
 
   private configureFromStorage(): void {
@@ -162,15 +166,29 @@ export class AuthService {
       },
     });
     this.configured.set(true);
-    void this.client.auth.getSession().then(async ({ data }) => {
+    const client = this.client;
+    this.sessionReady = (async () => {
+      if (runsInTauri()) {
+        const stored = await this.tokens.getSessionTokens();
+        if (stored) {
+          const { error } = await client.auth.setSession({
+            access_token: stored.accessToken, refresh_token: stored.refreshToken,
+          });
+          // Offline/transient refresh failures must not erase the saved refresh token.
+          if (error) return;
+        }
+      }
+      const { data } = await client.auth.getSession();
       if (!data.session) return;
       this.userEmail.set(data.session.user.email ?? null);
       await this.tokens.setSessionTokens({
         accessToken: data.session.access_token,
         refreshToken: data.session.refresh_token,
       });
+    })().catch(() => {
+      this.connectionMessage.set('Gespeicherte Anmeldung derzeit nicht verfügbar. Bitte erneut anmelden oder den Systemspeicher entsperren.');
     });
-    const { data: listener } = this.client.auth.onAuthStateChange((_event, session) => {
+    const { data: listener } = this.client.auth.onAuthStateChange((event, session) => {
       this.userEmail.set(session?.user.email ?? null);
       if (session) {
         void this.tokens
@@ -179,6 +197,8 @@ export class AuthService {
             refreshToken: session.refresh_token,
           })
           .catch(() => undefined);
+      } else if (event === 'SIGNED_OUT') {
+        void this.tokens.setSessionTokens(null).catch(() => undefined);
       }
     });
     this.authSubscription = listener.subscription;

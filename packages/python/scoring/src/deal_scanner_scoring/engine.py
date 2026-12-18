@@ -36,7 +36,7 @@ def _median(values: list[Decimal]) -> Decimal:
 
 
 class MarketValueEngine:
-    calculation_version = "market-v1"
+    calculation_version = "market-v2-separated"
     half_life_days = 45.0
     kind_weights = {
         ObservationKind.SOLD_CONFIRMED: 1.0,
@@ -45,10 +45,28 @@ class MarketValueEngine:
     }
 
     def estimate(self, observations: list[PriceObservation], *, now: datetime | None = None) -> MarketEstimate:
+        sales = [row for row in observations if row.kind != ObservationKind.ACTIVE]
+        active = [row for row in observations if row.kind == ObservationKind.ACTIVE]
+        sold_estimate = self._estimate_basis(sales, now=now)
+        if sold_estimate.status == "ready" or not active:
+            sold_estimate.explanation.insert(
+                0, "Vergleichsbasis: Verkäufe; manuelle Angaben sind nicht API-verifiziert."
+            )
+            return sold_estimate
+        estimate = self._estimate_basis(active, now=now)
+        estimate.explanation.insert(0, "Vergleichsbasis: laufende Angebotspreise, keine erzielten Verkaufspreise.")
+        estimate.explanation.append("Verkäufe und Angebotspreise werden nicht zu einem Median vermischt.")
+        return estimate
+
+    def _estimate_basis(self, observations: list[PriceObservation], *, now: datetime | None = None) -> MarketEstimate:
         current = now or datetime.now(UTC)
         usable = [observation for observation in observations if observation.price > 0]
         if not usable:
-            return MarketEstimate(status="insufficientData", explanation=["Keine Vergleichsdaten."])
+            return MarketEstimate(
+                status="insufficientData",
+                calculation_version=self.calculation_version,
+                explanation=["Keine Vergleichsdaten."],
+            )
 
         totals = [
             (observation.price + observation.shipping_cost) / Decimal(str(observation.condition_factor))
@@ -58,12 +76,16 @@ class MarketValueEngine:
         mad = _median([abs(value - center) for value in totals])
         filtered: list[tuple[PriceObservation, Decimal]] = []
         for observation, total in zip(usable, totals, strict=True):
-            if mad == 0 or abs(total - center) <= mad * 3:
+            # With repeated identical prices MAD is zero; do not retain arbitrary
+            # extreme prices merely because most comparables share one price.
+            tolerance = mad * 3 if mad else max(abs(center) * Decimal("0.3"), Decimal("1"))
+            if abs(total - center) <= tolerance:
                 filtered.append((observation, total))
 
         if len(filtered) < 3:
             return MarketEstimate(
                 status="insufficientData",
+                calculation_version=self.calculation_version,
                 observation_count=len(filtered),
                 data_quality_score=min(20, len(filtered) * 7),
                 explanation=["Weniger als drei verwertbare Vergleichsdaten nach Ausreißerfilter."],
@@ -86,12 +108,14 @@ class MarketValueEngine:
         count_score = min(40.0, len(filtered) / 10 * 40)
         kind_score = max(self.kind_weights[kind] for kind in kinds) * 40
         freshness_score = sum(freshness_values) / len(freshness_values) * 20
-        quality = round(count_score + kind_score + freshness_score)
+        average_source_quality = sum(row.source_quality for row, _ in filtered) / len(filtered)
+        quality = round((count_score + kind_score + freshness_score) * average_source_quality)
         if kinds == {ObservationKind.ACTIVE}:
             quality = min(60, quality)
 
         return MarketEstimate(
             status="ready",
+            calculation_version=self.calculation_version,
             minimum=_weighted_quantile(weighted, 0.25),
             median=_weighted_quantile(weighted, 0.50),
             maximum=_weighted_quantile(weighted, 0.75),
